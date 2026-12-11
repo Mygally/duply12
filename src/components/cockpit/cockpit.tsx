@@ -91,6 +91,7 @@ export function Cockpit({
   const [bypass, setBypass] = useState(false);
   const [captureDevice, setCaptureDevice] = useState("Desktop");
   const [tab, setTab] = useState("Aperçu");
+  const [codeScope, setCodeScope] = useState<"page" | "section">("page");
   const [device, setDevice] = useState("Desktop");
   const [codeTab, setCodeTab] = useState("HTML");
   const [selection, setSelection] = useState<string>();
@@ -270,8 +271,10 @@ export function Cockpit({
   const trail = activeSelection ? selectionTrail(html, activeSelection) : [];
   const js = contentFor("js") || contentFor("javascript");
   const preview = html ? `${html}<style>${css}</style>` : "";
+  const sectionHtml = selectedSection ? (activeSelection?.expected ?? selectedSection.raw_html ?? "") : "";
+  const scoped = codeScope === "section" && Boolean(selectedSection);
   const code =
-    codeTab === "HTML" ? html : codeTab === "CSS" ? css : codeTab === "JavaScript" ? js : "";
+    codeTab === "HTML" ? (scoped ? sectionHtml : html) : codeTab === "CSS" ? css : codeTab === "JavaScript" ? js : "";
   const width = devices.find((item) => item.name === device)?.width ?? 1440;
   function selectSection(section: (typeof allSections)[number]) {
     const currentHtml = reconstructedFile?.content ?? (section.raw_html || contentFor("html"));
@@ -294,10 +297,10 @@ export function Cockpit({
     qc.clear();
     await navigate({ to: "/auth", replace: true });
   }
-  async function copy() {
+  async function copy(text = code, label = "Code copié") {
     try {
-      await navigator.clipboard.writeText(code);
-      setCopyStatus("Code copié");
+      await navigator.clipboard.writeText(text);
+      setCopyStatus(label);
     } catch {
       setCopyStatus("Copie impossible : autorisez le presse-papier.");
     }
@@ -391,7 +394,7 @@ export function Cockpit({
             !preview && "w-full",
             preview && device === "Mobile" && "w-[375px]",
             preview && device === "Tablette" && "w-[768px]",
-            preview && device === "Desktop" && "w-[1440px]",
+            preview && device === "Desktop" && "w-full max-w-[1440px]",
           )}
         >
           {preview ? (
@@ -405,7 +408,7 @@ export function Cockpit({
               onZone={setZone}
               className={cn(
                 fullscreen ? "h-[calc(100dvh-240px)] min-h-80 max-w-none border-0" : "h-96 max-w-none border-0",
-                device === "Desktop" && "w-[1440px]",
+                device === "Desktop" && "w-full",
                 device === "Tablette" && "w-[768px]",
                 device === "Mobile" && "w-[375px]",
               )}
@@ -442,6 +445,15 @@ export function Cockpit({
         role="tablist"
         aria-label="Code source"
       >
+        <select
+          aria-label="Portée du code"
+          value={scoped ? "section" : "page"}
+          onChange={(e) => { setCodeScope(e.target.value === "section" ? "section" : "page"); setCopyStatus(""); }}
+          className="h-8 max-w-48 shrink-0 truncate rounded-md border border-input bg-secondary/40 px-2 text-xs"
+        >
+          <option value="page">Page complète</option>
+          <option value="section" disabled={!selectedSection}>Section : {selectedSection?.name ?? "aucune sélection"}</option>
+        </select>
         {["HTML", "CSS", "JavaScript", "Ressources"].map((type) => (
           <Button
             key={type}
@@ -896,13 +908,13 @@ export function Cockpit({
                 ) : allSections.length ? (
                   <ul className="space-y-1 p-2">
                     {allSections.map((section, index) => (
-                      <li key={section.id}>
+                      <li key={section.id} className="flex items-start gap-1">
                         <Button
                           variant="ghost"
                           onClick={() => selectSection(section)}
                           aria-pressed={selection === section.id && Boolean(activeSelection)}
                           className={cn(
-                            "h-auto min-h-10 w-full justify-start whitespace-normal text-left text-xs",
+                            "h-auto min-h-10 min-w-0 flex-1 justify-start whitespace-normal text-left text-xs",
                             selection === section.id && activeSelection &&
                               "border border-primary bg-primary/10 text-primary",
                           )}
@@ -911,6 +923,12 @@ export function Cockpit({
                           <span className="min-w-0 flex-1 break-words">{section.name}</span>
                           <span className="text-muted-foreground">{index + 1}</span>
                         </Button>
+                        <IconButton
+                          label={`Copier ${section.name}`}
+                          icon={Copy}
+                          disabled={!section.raw_html}
+                          onClick={() => void copy(section.raw_html ?? "", `${section.name} copiée`)}
+                        />
                       </li>
                     ))}
                   </ul>

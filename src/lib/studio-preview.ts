@@ -43,3 +43,11 @@ export function sectionSelection(html: string, section: { dom_selector: string |
   const matches = elements.filter((element) => element.tagName === root.tagName && normalize(element.textContent) === text);
   return matches.length === 1 ? selectionFromElement(html, matches[0] ?? null) : undefined;
 }
+
+/** Preview-only: every link points to "#" and never opens a new tab. */
+export function neutralizeLinks(html: string) {
+  return html.replace(/<a\b[^>]*>/gi, (tag) => tag
+    .replace(/\shref\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i, ' href="#"')
+    .replace(/\starget\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/\sformaction\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, ""));
+}

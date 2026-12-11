@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { domTargets } from "@/lib/studio-html";
 import { studioSelection, type StudioSelection } from "@/lib/studio-selection";
-import { annotatePreview } from "@/lib/studio-preview";
+import { annotatePreview, neutralizeLinks } from "@/lib/studio-preview";
 
 import { rectangle, zoneTarget, type HighlightZone } from "@/lib/studio-brand";
 
@@ -17,7 +17,7 @@ export function InspectionPreview({ html, srcDoc, selection, onSelect, zoneMode 
   const start = useRef<{ x: number; y: number } | undefined>(undefined);
   useEffect(() => { setDrawn(undefined); }, [html, srcDoc, zoneMode]);
   const frame = useRef<HTMLIFrameElement>(null);
-  const inspectedDoc = useMemo(() => srcDoc.startsWith(html) ? annotatePreview(html) + srcDoc.slice(html.length) : annotatePreview(srcDoc), [html, srcDoc]);
+  const inspectedDoc = useMemo(() => neutralizeLinks(srcDoc.startsWith(html) ? annotatePreview(html) + srcDoc.slice(html.length) : annotatePreview(srcDoc)), [html, srcDoc]);
   const marker = useRef<HTMLStyleElement | undefined>(undefined);
   const cleanup = useRef<(() => void) | undefined>(undefined);
   const current = useRef({ html, onSelect });
@@ -67,6 +67,7 @@ export function InspectionPreview({ html, srcDoc, selection, onSelect, zoneMode 
     const click = (event: MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
+      event.stopImmediatePropagation();
       const node = event.target as Element | null;
       if (!node || node.nodeType !== 1) return;
       const source = current.current.html;
@@ -90,7 +91,7 @@ export function InspectionPreview({ html, srcDoc, selection, onSelect, zoneMode 
   }
 
   // Parent-only inspection: same-origin access is allowed, scripts/forms/popups are not.
-  return <div className="relative w-fit">
+  return <div className="relative w-full">
     <iframe {...props} ref={frame} sandbox="allow-same-origin" srcDoc={inspectedDoc} onLoad={inspect} />
     {zoneMode && <div role="application" aria-label="Tracer une zone sur l’aperçu" tabIndex={0} className="absolute inset-0 touch-none cursor-crosshair"
       onKeyDown={(e) => { if (e.key === "Escape") { start.current = undefined; setDrawn(undefined); onZone?.(undefined); } }}

@@ -314,6 +314,29 @@ export function ImageStudio({ projectId, fileId, version, html, css = "", select
   const [details, setDetails] = useState([80]);
   const [image, setImage] = useState<{ id: string; url: string; alt: string }>();
   const [notice, setNotice] = useState("");
+  const [referenceImage, setReferenceImage] = useState<{ name: string; dataUrl: string }>();
+  // Prefill prompt and ratio when a visual element is selected; the user can then rewrite it freely.
+  const selectedFragment = selection?.document === html ? selection.expected : "";
+  useEffect(() => {
+    const context = imageContext(selectedFragment);
+    if (!context) return;
+    setPrompt(context.prompt);
+    setFormat(context.format);
+  }, [selectedFragment]);
+  async function pickReference(file: File | undefined) {
+    if (!file) { setReferenceImage(undefined); return; }
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { setNotice("Image de référence : PNG, JPEG ou WebP uniquement."); return; }
+    try {
+      // Downscale in the browser so the upload stays small and cheap to analyse.
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      setReferenceImage({ name: file.name, dataUrl: canvas.toDataURL("image/jpeg", 0.8) });
+      setNotice("");
+    } catch { setNotice("Impossible de lire l’image de référence."); }
+  }
   const workspace = useQuery({
     queryKey: ["studio-state", projectId, fileId, version],
     enabled: Boolean(fileId),
@@ -330,6 +353,7 @@ export function ImageStudio({ projectId, fileId, version, html, css = "", select
         projectId, prompt: prompt.trim(), style, format, transparent,
         creativity: (creativity[0] ?? 70) / 100, details: (details[0] ?? 80) / 100,
         palette: usePalette ? extractBrandColors(html, css).map((c) => c.color).slice(0, 6) : [],
+        ...(referenceImage ? { reference: referenceImage.dataUrl } : {}),
       } });
       if (!result.ok) throw new Error(result.message);
       return result;
@@ -449,6 +473,16 @@ export function ImageStudio({ projectId, fileId, version, html, css = "", select
               className="min-h-16 w-full resize-y rounded-md border border-input bg-secondary/40 p-2 outline-none focus-visible:ring-1 focus-visible:ring-ring"
             />
           </label>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label className="cursor-pointer rounded-md border border-input bg-secondary/40 px-2 py-1 hover:bg-secondary">
+              {referenceImage ? `Référence : ${referenceImage.name}` : "Ajouter une image de référence"}
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { void pickReference(e.target.files?.[0]); e.target.value = ""; }} />
+            </label>
+            {referenceImage && <>
+              <img src={referenceImage.dataUrl} alt="Image de référence" className="size-8 rounded object-cover" />
+              <Button variant="ghost" size="sm" onClick={() => setReferenceImage(undefined)}>Retirer</Button>
+            </>}
+          </div>
           <p className="text-xs text-muted-foreground" role="status">
             {error ? <span className="text-destructive">{error.message}</span> : notice || (selection ? `Cible d’insertion : ${selection.label}` : "Sélectionnez un élément dans l’aperçu pour y insérer l’image.")}
           </p>

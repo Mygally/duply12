@@ -121,6 +121,8 @@ export function splitSections(html: string): ExtractedSection[] {
       depth--;
       if (depth === 0) {
         const raw = clean.slice(start, (m.index ?? 0) + m[0].length);
+        // The top-of-page header/nav is not part of the reusable content.
+        if ((tag === "header" || tag === "nav") && !found.length) continue;
         const key = classify(tag, opening, raw, found.length);
         const n = found.filter((s) => s.section_key.startsWith(key)).length;
         const id = pick(/id=["']([^"']+)["']/i, opening);

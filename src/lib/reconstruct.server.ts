@@ -1,7 +1,7 @@
 import { streamSelectedText } from "./ai-text.server";
 import { defaultAiModel, type AiModel } from "./ai-models";
 
-const instructions = `Tu es un intégrateur web expert. À partir du HTML rendu et du CSS d'un site, reconstitue la page en un code propre, moderne, sémantique et réutilisable, fidèle visuellement à l'original. Conserve les textes, liens et images d'origine (URLs absolues). N'invente aucun contenu. Pas de JavaScript.`;
+const instructions = `Tu es un intégrateur web expert. À partir du HTML rendu et du CSS d'un site, reconstitue la page en un code propre, moderne, sémantique et réutilisable, fidèle visuellement à l'original. Conserve les textes et images d'origine (URLs absolues). Tous les liens et boutons utilisent des ancres factices href="#" : ne conserve aucune URL de redirection ni target="_blank". Ne reconstitue pas le menu ou header principal du haut de page : le <body> commence directement par la première section de contenu (Hero / bannière principale). N'invente aucun contenu. Pas de JavaScript.`;
 
 export async function reconstructCode(html: string, css: string, url: string, model: AiModel = defaultAiModel) {
   const stream = await streamSelectedText(model, {

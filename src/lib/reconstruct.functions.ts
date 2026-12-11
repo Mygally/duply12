@@ -36,6 +36,7 @@ export const reconstructSite = createServerFn({ method: "POST" })
           : "La reconstitution IA a échoué. Réessayez.";
       return { ok: false, message: msg };
     }
+    out.html = await regenerateKeyVisuals(db, context.userId, project.id, out.html, out.css);
     await db.from("project_code_files").delete().eq("project_id", project.id)
       .in("file_name", ["reconstructed.html", "reconstructed.css"]);
     const ins = await db.from("project_code_files").insert([
@@ -49,3 +50,23 @@ export const reconstructSite = createServerFn({ method: "POST" })
     await db.from("projects").update({ status: "reconstructed", pipeline_stage: 5, analysis_progress: 100 }).eq("id", project.id);
     return { ok: true };
   });
+
+/** Replace the 2–3 main illustrations with original on-brand images; any failure keeps the original image. */
+async function regenerateKeyVisuals(db: Parameters<typeof import("./image-studio.server").createStoredImage>[0], userId: string, projectId: string, html: string, css: string) {
+  const { keyVisuals, insertImageIntoFragment } = await import("./studio-image");
+  const { extractBrandColors } = await import("./studio-brand");
+  const { createStoredImage } = await import("./image-studio.server");
+  const palette = extractBrandColors(html, css).map((c) => c.color).slice(0, 6);
+  const visuals = keyVisuals(html);
+  const urls = await Promise.all(visuals.map((v) => createStoredImage(db, userId, projectId, {
+    prompt: v.alt ? `Visuel original illustrant : ${v.alt}` : "Visuel d’illustration principal et original pour ce site",
+    style: "Photorealistic", format: v.format, creativity: 0.6, details: 0.5, transparent: false, palette,
+  }).then((r) => r.url).catch((e) => { console.error("[reconstruct] key visual", e); return undefined; })));
+  let out = html;
+  for (let i = visuals.length - 1; i >= 0; i--) {
+    const v = visuals[i], url = urls[i];
+    if (!v || !url) continue;
+    out = out.slice(0, v.start) + insertImageIntoFragment(out.slice(v.start, v.end), url, v.alt || "Illustration") + out.slice(v.end);
+  }
+  return out;
+}
