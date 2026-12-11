@@ -28,3 +28,13 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Imported application architecture
+
+- Keep the imported TanStack file routes and cockpit modules in place; this preserves the source experience without adding another routing layer.
+- Preserve target-pinned framework and build-tool versions when importing dependencies; this keeps the Lovable runtime compatible.
+- Keep AI calls in authenticated server functions through the existing Lovable AI SDK; this protects credentials and preserves application behavior.
+- Keep the model allowlist browser-safe and dispatch literal slugs in the server-only helper; this preserves the chosen model without silent fallback.
+- Keep personal Supabase configuration integration-managed and bearer attachment in src/start.ts; this lets connection tooling update credentials without changing the application.
+- Keep cockpit workspace panels mounted while switching full-page views, sharing selection and query state; this preserves drafts, generated images and in-flight actions without duplicate studio instances.
+- Keep cockpit navigation as an edge-revealed overlay with keyboard and touch access; this frees workspace width without moving its content.

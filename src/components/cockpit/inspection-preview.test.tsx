@@ -1,0 +1,83 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { InspectionPreview } from "./inspection-preview";
+import { annotatePreview } from "@/lib/studio-preview";
+
+describe("Inspection de l’aperçu", () => {
+  it("sélectionne au clic même lorsque le mode zone est actif", () => {
+    const html = '<section><h1>Titre</h1></section>';
+    const onSelect = vi.fn(), onZone = vi.fn();
+    const { container, unmount } = render(<InspectionPreview html={html} srcDoc={html} selection={undefined} onSelect={onSelect} zoneMode onZone={onZone} />);
+    const frame = container.querySelector("iframe"), doc = frame?.contentDocument;
+    if (!frame || !doc) throw new Error("Aperçu absent");
+    doc.open(); doc.write(annotatePreview(html)); doc.close(); fireEvent.load(frame);
+    doc.elementFromPoint = vi.fn(() => doc.querySelector("h1"));
+    const overlay = screen.getByRole("application", { name: "Tracer une zone sur l’aperçu" });
+    overlay.getBoundingClientRect = () => ({ x: 0, y: 0, width: 200, height: 200, top: 0, left: 0, bottom: 200, right: 200, toJSON() {} });
+    overlay.setPointerCapture = vi.fn();
+    fireEvent(overlay, new MouseEvent("pointerdown", { bubbles: true, clientX: 20, clientY: 30 }));
+    fireEvent(overlay, new MouseEvent("pointerup", { bubbles: true, clientX: 20, clientY: 30 }));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ expected: '<h1>Titre</h1>' }));
+    expect(onZone).toHaveBeenLastCalledWith(undefined);
+    unmount();
+  });
+  it("sélectionne un élément annoté malgré des styles ajoutés et nettoie le survol", () => {
+    const html = '<section><h1 class=title>Avant &amp; après</h1></section>';
+    const onSelect = vi.fn();
+    const { container, unmount } = render(<InspectionPreview html={html} srcDoc={`${html}<style>h1{color:red}</style>`} selection={undefined} onSelect={onSelect} />);
+    const frame = container.querySelector("iframe");
+    const doc = frame?.contentDocument;
+    if (!frame || !doc) throw new Error("Aperçu absent");
+    doc.open(); doc.write(annotatePreview(html)); doc.close(); fireEvent.load(frame);
+    const heading = doc.querySelector("h1");
+    if (!heading) throw new Error("Titre absent");
+    fireEvent.mouseMove(heading);
+    fireEvent.click(heading);
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ expected: '<h1 class=title>Avant &amp; après</h1>', document: html }));
+    unmount();
+    fireEvent.click(heading);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+  it("associe une zone tracée au fragment source sans autoriser les scripts", () => {
+    const html = '<main><section><h1>Titre</h1></section></main>';
+    const onSelect = vi.fn(), onZone = vi.fn();
+    const { container } = render(<InspectionPreview title="Aperçu" html={html} srcDoc={html} selection={undefined} onSelect={onSelect} zoneMode onZone={onZone} />);
+    const frame = container.querySelector("iframe");
+    if (!frame?.contentDocument) throw new Error("Aperçu absent");
+    const doc = frame.contentDocument;
+    doc.open(); doc.write(html); doc.close(); fireEvent.load(frame);
+    expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
+    for (const el of doc.querySelectorAll("main,section")) el.getBoundingClientRect = () => ({ x: 0, y: 0, width: 200, height: 200, top: 0, left: 0, bottom: 200, right: 200, toJSON() {} });
+    const overlay = screen.getByRole("application", { name: "Tracer une zone sur l’aperçu" });
+    overlay.getBoundingClientRect = () => ({ x: 0, y: 0, width: 300, height: 300, top: 0, left: 0, bottom: 300, right: 300, toJSON() {} });
+    overlay.setPointerCapture = vi.fn();
+    // JSDOM has no PointerEvent; MouseEvent supplies the same positional data.
+    fireEvent(overlay, new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 20 }));
+    fireEvent(overlay, new MouseEvent("pointerup", { bubbles: true, clientX: 90, clientY: 80 }));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ expected: '<main><section><h1>Titre</h1></section></main>' }));
+    expect(onZone).toHaveBeenLastCalledWith(expect.objectContaining({ x: 10, y: 20, width: 80, height: 60 }));
+    fireEvent.keyDown(overlay, { key: "Escape" });
+    expect(onZone).toHaveBeenLastCalledWith(undefined);
+  });
+  it("sélectionne le sous-élément avec son fragment source et bloque la navigation", () => {
+    const html = '<main><section><a href="https://example.com">Lien &amp; texte</a></section></main>';
+    const onSelect = vi.fn();
+    const { container, unmount } = render(<InspectionPreview title="Aperçu" html={html} srcDoc={html} selection={undefined} onSelect={onSelect} />);
+    const frame = container.querySelector("iframe");
+    const doc = frame?.contentDocument;
+    if (!doc || !frame) throw new Error("Aperçu absent");
+    doc.open();
+    doc.write(html);
+    doc.close();
+    fireEvent.load(frame);
+    const link = doc.querySelector("a");
+    if (!link) throw new Error("Lien absent");
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    link.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ path: "/0/1/0/0/0", tag: "a", expected: '<a href="https://example.com">Lien &amp; texte</a>' }));
+    unmount();
+    link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+});

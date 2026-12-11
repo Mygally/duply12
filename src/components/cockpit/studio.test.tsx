@@ -1,0 +1,64 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { domTargets } from "@/lib/studio-html";
+import { studioSelection } from "@/lib/studio-selection";
+import { TooltipProvider } from "@/components/ui/tooltip";
+
+const api = vi.hoisted(() => ({ read: vi.fn(), apply: vi.fn(), history: vi.fn() }));
+vi.mock("@tanstack/react-start", async (importOriginal) => ({ ...await importOriginal<typeof import("@tanstack/react-start")>(), useServerFn: (fn: unknown) => fn }));
+vi.mock("@/lib/image-studio.functions", () => ({ generateStudioImage: vi.fn() }));
+vi.mock("@/lib/studio.functions", () => ({ getStudioState: api.read, applyStudioPatch: api.apply, moveStudioHistory: api.history }));
+import { CreationStudio } from "./studio";
+
+describe("Actions du Studio", () => {
+  it("sauvegarde la palette sans sélection et actualise le cache et l’aperçu", async () => {
+    const html = '<main style="color:#abc">Texte</main>';
+    const initial = { ok: true, fileId: "file-1", version: 1, content: html, state: { canUndo: false, canRedo: false, count: 0 } };
+    const applied = { ...initial, version: 2, content: '<main style="color:#112233">Texte</main>', state: { canUndo: true, canRedo: false, count: 1 } };
+    api.read.mockResolvedValue(initial); api.apply.mockResolvedValue(applied);
+    const onContent = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><TooltipProvider><CreationStudio projectId="project-1" fileId="file-1" version={1} html={html} selection={undefined} onContent={onContent} /></TooltipProvider></QueryClientProvider>);
+    await waitFor(() => expect(onContent).toHaveBeenCalledWith(initial));
+    fireEvent.change(screen.getByLabelText("Nouvelle couleur 1"), { target: { value: "#112233" } });
+    fireEvent.click(screen.getByRole("button", { name: "Appliquer la palette à la page" }));
+    await waitFor(() => expect(onContent).toHaveBeenCalledWith(applied));
+    expect(api.apply).toHaveBeenLastCalledWith({ data: { projectId: "project-1", fileId: "file-1", version: 1, path: "/0", expected: "page", prompt: "Appliquer la palette de marque à la page", mode: "Palette de marque", changes: [{ from: "#aabbcc", to: "#112233" }] } });
+    expect(qc.getQueryData(["studio-state", "project-1", "file-1", 2])).toEqual(applied);
+    qc.clear(); api.apply.mockClear(); api.read.mockClear();
+  });
+  it("charge l’état, applique le fragment choisi puis annule et rétablit via l’historique", async () => {
+    const html = "<main><section><h1>Avant</h1><p>Intact</p></section></main>";
+    const heading = domTargets(html).find((target) => target.tag === "h1");
+    if (!heading) throw new Error("Titre absent");
+    const selection = studioSelection(html, heading.path);
+    const initial = { ok: true, fileId: "file-1", version: 1, content: html, state: { canUndo: false, canRedo: false, count: 0 } };
+    const applied = { ...initial, version: 2, content: html.replace("Avant", "Après"), state: { canUndo: true, canRedo: false, count: 1 } };
+    const undone = { ...initial, version: 3, state: { canUndo: false, canRedo: true, count: 1 } };
+    const redone = { ...applied, version: 4 };
+    api.read.mockResolvedValue(initial);
+    api.apply.mockResolvedValue(applied);
+    api.history.mockResolvedValueOnce(undone).mockResolvedValueOnce(redone);
+    const onContent = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const view = (content: string, version: number) => <QueryClientProvider client={qc}><TooltipProvider><CreationStudio projectId="project-1" fileId="file-1" version={version} html={content} selection={selection} onContent={onContent} /></TooltipProvider></QueryClientProvider>;
+    const { rerender } = render(view(html, 1));
+    await waitFor(() => expect(onContent).toHaveBeenCalledWith(initial));
+    expect(api.read).toHaveBeenCalledWith({ data: { projectId: "project-1" } });
+    expect(screen.getByRole("button", { name: /^Annuler$/ })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Que souhaitez-vous modifier ?"), { target: { value: "Remplace Avant par Après" } });
+    fireEvent.click(screen.getByRole("button", { name: "Appliquer les modifications" }));
+    await waitFor(() => expect(onContent).toHaveBeenCalledWith(applied));
+    expect(api.apply).toHaveBeenCalledWith({ data: { projectId: "project-1", fileId: "file-1", version: 1, path: heading.path, expected: "<h1>Avant</h1>", prompt: "Remplace Avant par Après", model: "openai/gpt-6-sol", mode: "Modifier par texte" } });
+    rerender(view(applied.content, 2));
+    fireEvent.click(screen.getByRole("button", { name: /^Annuler$/ }));
+    await waitFor(() => expect(onContent).toHaveBeenCalledWith(undone));
+    expect(api.history).toHaveBeenNthCalledWith(1, { data: { projectId: "project-1", fileId: "file-1", version: 2, direction: "undo" } });
+    rerender(view(undone.content, 3));
+    fireEvent.click(screen.getByRole("button", { name: /^Rétablir$/ }));
+    await waitFor(() => expect(onContent).toHaveBeenCalledWith(redone));
+    expect(api.history).toHaveBeenNthCalledWith(2, { data: { projectId: "project-1", fileId: "file-1", version: 3, direction: "redo" } });
+    qc.clear();
+  });
+});
