@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { applyStudioPatch, getStudioState, moveStudioHistory, type StudioResult } from "@/lib/studio.functions";
 import { generateStudioImage } from "@/lib/image-studio.functions";
-import { imageFormats, imageStyles, type ImageFormat } from "@/lib/studio-image";
+import { imageContext, imageFormats, imageStyles, type ImageFormat } from "@/lib/studio-image";
 import { canApplyStudioPatch, type StudioSelection } from "@/lib/studio-selection";
 import {
   ArrowRight,

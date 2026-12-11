@@ -29,12 +29,13 @@ export async function describeReference(dataUrl: string) {
     instructions: "Décris en 3 phrases maximum l’ambiance, les couleurs clés (hex approximatifs) et la composition de cette image, pour guider la génération d’une image similaire. Ne décris aucun texte ni logo.",
     input: [{ role: "user", content: [{ type: "input_image", image_url: dataUrl, detail: "low" }] }],
   });
-  return (result.output_text ?? "").trim().slice(0, 800);
+  const text = result.output.flatMap((item) => item.type === "message" ? item.content : []).map((part) => part.type === "output_text" ? part.text : "").join("");
+  return text.trim().slice(0, 800);
 }
 
 type Db = SupabaseClient<Database>;
 /** Generate, upload to ai-generated-media and record the image; returns its public URL and row id. */
-export async function createStoredImage(db: Db, userId: string, projectId: string, input: { prompt: string; displayPrompt?: string; style: string; format: ImageFormat; creativity: number; details: number; transparent: boolean; palette: string[]; sectionId?: string }) {
+export async function createStoredImage(db: Db, userId: string, projectId: string, input: { prompt: string; displayPrompt?: string; style: string; format: ImageFormat; creativity: number; details: number; transparent: boolean; palette: string[]; sectionId?: string | undefined }) {
   const image = await renderStudioImage(buildImagePrompt(input), imageFormats[input.format], imageQuality(input.details), input.transparent);
   const path = `${userId}/${projectId}/${crypto.randomUUID()}.${image.format}`;
   const upload = await db.storage.from("ai-generated-media").upload(path, image.bytes, { contentType: `image/${image.format}`, upsert: false });
